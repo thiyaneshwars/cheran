@@ -115,6 +115,7 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
   // Fast Inline Quick-Add Strip State
   const [inlineType, setInlineType] = useState<"PRODUCED" | "PAAVU" | "WEFT_BAG" | "CASH" | "BABIN">("PRODUCED");
   const [inlineValue, setInlineValue] = useState<string>("");
+  const [inlineBeamCount, setInlineBeamCount] = useState<string>("");
   const [inlineSarees, setInlineSarees] = useState<string>("");
   const [inlineVeattis, setInlineVeattis] = useState<string>("");
   const [inlineBags, setInlineBags] = useState<string>("");
@@ -226,6 +227,9 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
         payload.wageRate = rate;
       } else if (inlineType === "PAAVU") {
         payload.paavuGivenMeters = numVal;
+        if (inlineBeamCount.trim() !== "") {
+          payload.beamCount = Math.max(0, Math.round(parseFloat(inlineBeamCount) || 0));
+        }
       } else if (inlineType === "WEFT_BAG") {
         const bags = parseFloat(inlineBags) || 0;
         payload.weftBagsGiven = bags;
@@ -249,6 +253,7 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
 
       // Reset inline form
       setInlineValue("");
+      setInlineBeamCount("");
       setInlineSarees("");
       setInlineVeattis("");
       setInlineBags("");
@@ -455,6 +460,7 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
       "Date",
       "Description",
       "Entry Type",
+      "No. of Paavu",
       "Paavu Given (Pcs)",
       "Paavu Produced (Pcs)",
       "Remaining Paavu (Pcs)",
@@ -473,6 +479,7 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
       r.date ? new Date(r.date).toLocaleDateString("en-GB") : "",
       `"${(r.description || "").replace(/"/g, '""')}"`,
       r.entryType || "",
+      r.beamCount || 0,
       r.paavuGivenMeters || 0,
       r.paavuProducedMeters || 0,
       r.remainingPaavuMeters || 0,
@@ -902,8 +909,15 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
                 </span>
               </div>
               <div className="text-[11px] text-slate-500 leading-relaxed">
-                Given: {summary?.totalPaavuGiven ?? 0} pcs • Produced:{" "}
-                {summary?.totalProduced ?? 0} pcs
+                No. of Paavu:{" "}
+                <span className="font-bold text-amber-800">
+                  {(
+                    summary?.totalBeamCount ??
+                    entries.reduce((sum, r) => sum + (Number(r.beamCount) || 0), 0)
+                  ).toLocaleString()}
+                </span>{" "}
+                • Given: {(summary?.totalPaavuGiven ?? 0).toLocaleString()} pcs • Produced:{" "}
+                {(summary?.totalProduced ?? 0).toLocaleString()} pcs
               </div>
             </div>
 
@@ -1582,24 +1596,47 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-black font-mono focus:outline-none focus:border-emerald-600"
                 />
               </div>
+            ) : inlineType === "PAAVU" ? (
+              <>
+                <div className="sm:col-span-2">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                    No. of Paavu
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="e.g. 9"
+                    value={inlineBeamCount}
+                    onChange={(e) => setInlineBeamCount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold font-mono text-amber-800 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                    Paavu Given (Pieces) *
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    required
+                    placeholder="e.g. 1000"
+                    value={inlineValue}
+                    onChange={(e) => setInlineValue(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-black font-mono text-amber-700 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+              </>
             ) : (
               <div className="sm:col-span-5">
                 <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1 flex items-center justify-between">
-                  <span>
-                    {inlineType === "PAAVU"
-                      ? "Paavu Given (Pieces) *"
-                      : "Cash Paid Amount (₹) *"}
-                  </span>
+                  <span>Cash Paid Amount (₹) *</span>
                 </label>
                 <input
                   type="number"
                   step="1"
                   required
-                  placeholder={
-                    inlineType === "PAAVU"
-                      ? "e.g. 1000"
-                      : "e.g. 100000"
-                  }
+                  placeholder="e.g. 100000"
                   value={inlineValue}
                   onChange={(e) => setInlineValue(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-black font-mono focus:outline-none focus:border-emerald-600"
@@ -1623,7 +1660,7 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
       )}
 
       {/* =========================================================================
-       * SECTION 4: THE 13-COLUMN AUTHENTIC REGISTER TABLE
+       * SECTION 4: THE 14-COLUMN AUTHENTIC REGISTER TABLE
        * Built with two-tier structured header for maximum accounting clarity
        * ========================================================================= */}
       <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
@@ -1633,7 +1670,7 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
             <h3 className="text-base sm:text-lg font-black text-slate-900 tracking-tight flex items-center gap-2.5">
               <span>Traditional Powerloom Accounting Register</span>
               <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold whitespace-nowrap">
-                13 Columns Ledger
+                14 Columns Ledger
               </span>
             </h3>
             <p className="text-xs text-slate-500 font-medium mt-1 leading-relaxed">
@@ -1793,7 +1830,7 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
           className="overflow-x-auto scrollbar-landscape pb-2 focus:outline-none"
           tabIndex={0}
         >
-          <table className="w-full text-left text-xs border-collapse min-w-[2150px]">
+          <table className="w-full text-left text-xs border-collapse min-w-[2220px]">
             {/* Double-Deck Header */}
             <thead>
               {/* Level 1: Category Groups */}
@@ -1801,7 +1838,7 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
                 <th colSpan={3} className="py-3 px-4 border-r border-slate-300 bg-slate-100">
                   Transaction Details
                 </th>
-                <th colSpan={3} className="py-3 px-4 border-r border-slate-300 bg-amber-50 text-amber-900">
+                <th colSpan={4} className="py-3 px-4 border-r border-slate-300 bg-amber-50 text-amber-900">
                   Warp &amp; Production Progress
                 </th>
                 <th colSpan={3} className="py-3 px-4 border-r border-slate-300 bg-sky-50 text-sky-900">
@@ -1824,10 +1861,11 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
               {/* Level 2: Specific Columns */}
               <tr className="bg-slate-50 text-slate-700 font-bold text-xs tracking-normal border-b border-slate-300">
                 <th className="py-3.5 px-4 w-14 min-w-[56px] text-center border-r border-slate-200 whitespace-nowrap">#</th>
-                <th className="py-3.5 px-4.5 min-w-[140px] border-r border-slate-200 whitespace-nowrap">Date</th>
-                <th className="py-3.5 px-4.5 min-w-[280px] border-r border-slate-200 whitespace-nowrap">Description</th>
+                <th className="py-3.5 px-4.5 min-w-[135px] border-r border-slate-200 whitespace-nowrap">Date</th>
+                <th className="py-3.5 px-4.5 min-w-[240px] border-r border-slate-200 whitespace-nowrap">Description</th>
 
                 {/* Warp & Production */}
+                <th className="py-3.5 px-4 min-w-[125px] text-right bg-amber-50/40 text-amber-900 border-r border-slate-200 whitespace-nowrap">No. of Paavu</th>
                 <th className="py-3.5 px-4.5 min-w-[155px] text-right border-r border-slate-200 whitespace-nowrap">Paavu Given (Pcs)</th>
                 <th className="py-3.5 px-4.5 min-w-[150px] text-right bg-emerald-50/60 text-emerald-800 border-r border-slate-200 whitespace-nowrap">Produced (Pcs)</th>
                 <th className="py-3.5 px-4.5 min-w-[180px] text-right bg-amber-50/70 text-amber-900 border-r border-slate-300 whitespace-nowrap">Remaining Paavu (Pcs)</th>
@@ -1861,7 +1899,7 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
             <tbody className="divide-y divide-slate-100 font-semibold text-slate-800">
               {entries.length === 0 ? (
                 <tr>
-                  <td colSpan={15} className="py-12 text-center text-slate-400 font-medium">
+                  <td colSpan={16} className="py-12 text-center text-slate-400 font-medium">
                     <div className="max-w-md mx-auto space-y-2">
                       <p className="text-sm font-bold text-slate-600">No register entries found for this powerloom</p>
                       <p className="text-xs text-slate-400">
@@ -1873,7 +1911,7 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
                 </tr>
               ) : displayedEntries.length === 0 ? (
                 <tr>
-                  <td colSpan={15} className="py-12 text-center text-slate-400 font-medium">
+                  <td colSpan={16} className="py-12 text-center text-slate-400 font-medium">
                     <div className="max-w-md mx-auto space-y-2">
                       <p className="text-sm font-bold text-slate-600">No matching register entries found</p>
                       <p className="text-xs text-slate-400">
@@ -1946,6 +1984,17 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
                           <div className="text-xs text-slate-400 truncate max-w-[260px] mt-0.5">
                             {row.notes}
                           </div>
+                        )}
+                      </td>
+
+                      {/* No. of Paavu */}
+                      <td className="py-3.5 px-4 text-right bg-amber-50/20 font-mono tabular-nums border-r border-slate-100 whitespace-nowrap text-xs">
+                        {(row.beamCount || 0) > 0 ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200 font-bold">
+                            {Number(row.beamCount).toLocaleString()}
+                          </span>
+                        ) : (
+                          <span className="text-slate-300">-</span>
                         )}
                       </td>
 
@@ -2110,6 +2159,14 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
                 <tr className="bg-slate-100/90 text-slate-900 font-bold text-xs border-t-2 border-slate-300">
                   <td colSpan={3} className="py-4 px-4.5 text-center uppercase tracking-wider text-slate-800 font-black whitespace-nowrap">
                     TOTAL REGISTER TALLY
+                  </td>
+                  {/* Total No. of Paavu */}
+                  <td className="py-4 px-4 text-right text-amber-900 font-mono tabular-nums font-bold whitespace-nowrap">
+                    {(
+                      summary.totalBeamCount ??
+                      entries.reduce((sum, r) => sum + (Number(r.beamCount) || 0), 0)
+                    ).toLocaleString()}{" "}
+                    Paavu
                   </td>
                   {/* Total Paavu Given */}
                   <td className="py-4 px-4.5 text-right text-slate-900 font-mono tabular-nums font-bold whitespace-nowrap">
@@ -2413,14 +2470,16 @@ export const TraditionalRegisterTab: React.FC<TraditionalRegisterTabProps> = ({
 
                     <div>
                       <label className="block text-xs font-black uppercase tracking-wider text-slate-700 mb-1">
-                        Beam Count (Optional)
+                        No. of Paavu (Optional)
                       </label>
                       <input
                         type="number"
+                        min="0"
+                        step="1"
                         placeholder="e.g. 9"
                         value={entryForm.beamCount}
                         onChange={(e) => setEntryForm({ ...entryForm, beamCount: e.target.value })}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold focus:outline-none focus:border-emerald-600"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold font-mono text-amber-800 focus:outline-none focus:border-emerald-600"
                       />
                     </div>
                   </div>

@@ -627,6 +627,7 @@ export function computeTraditionalRegisterLedger(
   let currentBabinStock = effectiveOpeningBabin;
 
   let totalPaavuGiven = effectiveOpeningPaavu;
+  let totalBeamCount = 0;
   let totalProduced = new Decimal(0);
   let totalWeftGiven = toDecimal(openingBalances?.weftStock || 0);
   let totalWeftConsumed = new Decimal(0);
@@ -643,8 +644,10 @@ export function computeTraditionalRegisterLedger(
     const earnedWage = toDecimal(entry.wageEarned || 0);
     const paidCash = toDecimal(entry.cashPaid || 0);
     const entryBabin = entry.babinCount || 0;
+    const entryBeam = Number(entry.beamCount || 0);
 
     totalPaavuGiven = totalPaavuGiven.plus(givenPaavu);
+    totalBeamCount += entryBeam;
     totalProduced = totalProduced.plus(producedPaavu);
     totalWeftGiven = totalWeftGiven.plus(givenWeft);
     totalWeftConsumed = totalWeftConsumed.plus(consumedWeft);
@@ -695,6 +698,7 @@ export function computeTraditionalRegisterLedger(
     rows,
     summary: {
       totalPaavuGiven: round2(totalPaavuGiven),
+      totalBeamCount,
       totalProduced: round2(totalProduced),
       remainingPaavu: round2(currentRemainingPaavu),
       totalWeftGiven: Number(totalWeftGiven.toFixed(3)),

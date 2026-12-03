@@ -837,7 +837,7 @@ describe("Veatti Production, Paavu Accounting, Advance & Automatic Balance Manag
     });
 
     // 2. Add Register Entries matching user's exact notebook:
-    // Initial Paavu Given: 3,170m on 2026-09-25
+    // Initial Paavu Given: 3,170m (9 Paavu) on 2026-09-25
     await prisma.veattiRegisterEntry.create({
       data: {
         unitId: unit.id,
@@ -845,10 +845,11 @@ describe("Veatti Production, Paavu Accounting, Advance & Automatic Balance Manag
         entryType: "PAAVU",
         description: "Initial Warp Issued / Paavu Given",
         paavuGivenMeters: 3170,
+        beamCount: 9,
       },
     });
 
-    // Paavu Given 1: 8,430m on 2026-10-03
+    // Paavu Given 1: 8,430m (14 Paavu) on 2026-10-03
     await prisma.veattiRegisterEntry.create({
       data: {
         unitId: unit.id,
@@ -856,10 +857,11 @@ describe("Veatti Production, Paavu Accounting, Advance & Automatic Balance Manag
         entryType: "PAAVU",
         description: "Warp Issued / Paavu Given",
         paavuGivenMeters: 8430,
+        beamCount: 14,
       },
     });
 
-    // Paavu Given 2: 8,000m on 2026-10-06
+    // Paavu Given 2: 8,000m (14 Paavu) on 2026-10-06
     await prisma.veattiRegisterEntry.create({
       data: {
         unitId: unit.id,
@@ -867,6 +869,7 @@ describe("Veatti Production, Paavu Accounting, Advance & Automatic Balance Manag
         entryType: "PAAVU",
         description: "Warp Issued / Paavu Given",
         paavuGivenMeters: 8000,
+        beamCount: 14,
       },
     });
 
@@ -954,6 +957,7 @@ describe("Veatti Production, Paavu Accounting, Advance & Automatic Balance Manag
       entryType: r.entryType,
       description: r.description,
       paavuGivenMeters: r.paavuGivenMeters,
+      beamCount: r.beamCount,
       paavuProducedMeters: r.paavuProducedMeters,
       weftGivenKg: r.weftGivenKg,
       weftConsumedKg: r.weftConsumedKg,
@@ -970,6 +974,7 @@ describe("Veatti Production, Paavu Accounting, Advance & Automatic Balance Manag
     });
 
     expect(ledger.summary.totalPaavuGiven).toBe(19600);
+    expect(ledger.summary.totalBeamCount).toBe(37);
     expect(ledger.summary.totalProduced).toBe(12711);
     expect(ledger.summary.remainingPaavu).toBe(6889);
     expect(ledger.summary.totalBabinIssued).toBe(37);
