@@ -975,6 +975,18 @@ export async function getGlobalProductionOverview(db: any) {
 
   const allHandovers = await db.governmentHandoverLog.findMany();
   const allPaavus = await db.paavuRecord.findMany();
+  const allotments = await db.govtYarnAllotment.findMany();
+
+  let totalDhothiGovtWarpKg = 0;
+  let totalSareeGovtWarpKg = 0;
+  for (const a of allotments) {
+    totalDhothiGovtWarpKg += a.dhothiWarpKg || 0;
+    totalSareeGovtWarpKg += a.sareeWarpKg || 0;
+  }
+  const veattiYarnTarget =
+    totalDhothiGovtWarpKg > 0 ? Math.floor(totalDhothiGovtWarpKg / 0.122) : 0;
+  const sareeYarnTarget =
+    totalSareeGovtWarpKg > 0 ? Math.floor(totalSareeGovtWarpKg / 0.188) : 0;
 
   // Veatti metrics
   const veattiUnits = effectiveUnits.filter((u: any) => u.clothType === "VEATTI");
@@ -987,8 +999,19 @@ export async function getGlobalProductionOverview(db: any) {
     0
   );
   const veattiTotalPaavuMeters = veattiUnits.reduce((acc: number, u: any) => acc + (u.paavuMeters || 0), 0);
+  const veattiTotalPaavuCount = veattiUnits.reduce((acc: number, u: any) => {
+    const regBeams = (u.registerEntries || []).reduce((s: number, r: any) => s + (Number(r.beamCount) || 0), 0);
+    return acc + (regBeams > 0 ? regBeams : (u.paavuCount || 0));
+  }, 0);
   const veattiRawTarget = veattiUnits.reduce((acc: number, u: any) => acc + (u.targetMeters || 0), 0);
-  const veattiTotalTarget = veattiRawTarget > veattiTotalProduced ? veattiRawTarget : (veattiTotalPaavuMeters > 0 ? veattiTotalPaavuMeters : veattiTotalProduced);
+  const veattiTotalTarget =
+    veattiYarnTarget > 0
+      ? Math.max(veattiYarnTarget, veattiRawTarget)
+      : veattiRawTarget > veattiTotalProduced
+      ? veattiRawTarget
+      : veattiTotalPaavuMeters > 0
+      ? veattiTotalPaavuMeters
+      : veattiTotalProduced;
   const veattiGodownAvailable = Math.max(0, veattiTotalProduced - veattiTotalHandovered);
   const veattiBalanceToHandover = Math.max(0, veattiTotalTarget - veattiTotalHandovered);
   const veattiRemainingPaavu = veattiUnits.reduce((acc: number, u: any) => acc + (u.remainingPaavuMeters || 0), 0);
@@ -1004,8 +1027,19 @@ export async function getGlobalProductionOverview(db: any) {
     0
   );
   const sareeTotalPaavuMeters = sareeUnits.reduce((acc: number, u: any) => acc + (u.paavuMeters || 0), 0);
+  const sareeTotalPaavuCount = sareeUnits.reduce((acc: number, u: any) => {
+    const regBeams = (u.registerEntries || []).reduce((s: number, r: any) => s + (Number(r.beamCount) || 0), 0);
+    return acc + (regBeams > 0 ? regBeams : (u.paavuCount || 0));
+  }, 0);
   const sareeRawTarget = sareeUnits.reduce((acc: number, u: any) => acc + (u.targetMeters || 0), 0);
-  const sareeTotalTarget = sareeRawTarget > sareeTotalProduced ? sareeRawTarget : (sareeTotalPaavuMeters > 0 ? sareeTotalPaavuMeters : sareeTotalProduced);
+  const sareeTotalTarget =
+    sareeYarnTarget > 0
+      ? Math.max(sareeYarnTarget, sareeRawTarget)
+      : sareeRawTarget > sareeTotalProduced
+      ? sareeRawTarget
+      : sareeTotalPaavuMeters > 0
+      ? sareeTotalPaavuMeters
+      : sareeTotalProduced;
   const sareeGodownAvailable = Math.max(0, sareeTotalProduced - sareeTotalHandovered);
   const sareeBalanceToHandover = Math.max(0, sareeTotalTarget - sareeTotalHandovered);
   const sareeRemainingPaavu = sareeUnits.reduce((acc: number, u: any) => acc + (u.remainingPaavuMeters || 0), 0);
@@ -1027,6 +1061,7 @@ export async function getGlobalProductionOverview(db: any) {
       targetMeters: veattiTotalTarget,
       balanceToHandoverMeters: veattiBalanceToHandover,
       totalPaavuGiven: veattiTotalPaavuMeters,
+      totalPaavuCount: veattiTotalPaavuCount,
       remainingPaavu: veattiRemainingPaavu,
       unitCount: veattiUnits.length,
       unloadedPaavuCount: veattiPaavus.filter((p: any) => p.status === "UNLOADED").length,
@@ -1040,6 +1075,7 @@ export async function getGlobalProductionOverview(db: any) {
       targetMeters: sareeTotalTarget,
       balanceToHandoverMeters: sareeBalanceToHandover,
       totalPaavuGiven: sareeTotalPaavuMeters,
+      totalPaavuCount: sareeTotalPaavuCount,
       remainingPaavu: sareeRemainingPaavu,
       unitCount: sareeUnits.length,
       unloadedPaavuCount: sareePaavus.filter((p: any) => p.status === "UNLOADED").length,

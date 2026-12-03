@@ -27,6 +27,7 @@ import {
   VEATTI_KG_PER_BAG,
   SAREE_KG_PER_BAG,
   getKgPerBag,
+  getGlobalProductionOverview,
 } from "@/lib/veatti-calculations";
 
 describe("Veatti Production, Paavu Accounting, Advance & Automatic Balance Management", () => {
@@ -39,6 +40,7 @@ describe("Veatti Production, Paavu Accounting, Advance & Automatic Balance Manag
     await prisma.veattiRateHistory.deleteMany({});
     await prisma.veattiProductionEntry.deleteMany({});
     await prisma.governmentHandoverLog.deleteMany({});
+    await prisma.govtYarnAllotment.deleteMany({});
     await prisma.paavuRecord.deleteMany({});
     await prisma.productionUnit.deleteMany({});
   });
@@ -1325,6 +1327,60 @@ describe("Veatti Production, Paavu Accounting, Advance & Automatic Balance Manag
     expect(totals.babinConsumed).toBe(1.0);
     expect(totals.babinCount).toBe(9);
     expect(totals.remainingBabin).toBe(9);
+  });
+
+  it("Test 17: Synchronizes Govt Yarn Allotment warp targets and handover completion metrics", async () => {
+    await prisma.govtYarnAllotment.create({
+      data: {
+        allotmentNo: "SYNC-TEST-01",
+        dhothiWarpKg: 1220, // floor(1220 / 0.122) = 10,000 Dhothis target
+        sareeWarpKg: 940,   // floor(940 / 0.188) = 5,000 Sarees target
+      },
+    });
+
+    const dUnit = await prisma.productionUnit.create({
+      data: { clothType: "VEATTI", weaverName: "Sync Dhothi Unit", individualRate: 19 },
+    });
+    await prisma.veattiRegisterEntry.create({
+      data: { unitId: dUnit.id, entryType: "PAAVU", description: "Paavu", paavuGivenMeters: 4000, beamCount: 12 },
+    });
+    await prisma.veattiRegisterEntry.create({
+      data: { unitId: dUnit.id, entryType: "PRODUCED", description: "Prod", paavuProducedMeters: 3000, wageRate: 19, wageEarned: 57000 },
+    });
+
+    const sUnit = await prisma.productionUnit.create({
+      data: { clothType: "SAREE", weaverName: "Sync Saree Unit", individualRate: 42 },
+    });
+    await prisma.veattiRegisterEntry.create({
+      data: { unitId: sUnit.id, entryType: "PAAVU", description: "Paavu", paavuGivenMeters: 2000, beamCount: 8 },
+    });
+    await prisma.veattiRegisterEntry.create({
+      data: { unitId: sUnit.id, entryType: "PRODUCED", description: "Prod", paavuProducedMeters: 1500, wageRate: 42, wageEarned: 63000 },
+    });
+
+    await prisma.governmentHandoverLog.createMany({
+      data: [
+        { clothType: "VEATTI", challanNo: "SYNC-D-1", meters: 9125, pieces: 2500 },
+        { clothType: "SAREE", challanNo: "SYNC-S-1", meters: 5500, pieces: 1000 },
+      ],
+    });
+
+    const ov = await getGlobalProductionOverview(prisma);
+    expect(ov.veatti.targetMeters).toBe(10000);
+    expect(ov.veatti.totalHandoveredMeters).toBe(2500);
+    expect(ov.veatti.balanceToHandoverMeters).toBe(7500);
+    expect(ov.veatti.godownAvailableMeters).toBe(500);
+    expect(ov.veatti.totalPaavuCount).toBe(12);
+
+    expect(ov.saree.targetMeters).toBe(5000);
+    expect(ov.saree.totalHandoveredMeters).toBe(1000);
+    expect(ov.saree.balanceToHandoverMeters).toBe(4000);
+    expect(ov.saree.godownAvailableMeters).toBe(500);
+    expect(ov.saree.totalPaavuCount).toBe(8);
+
+    expect(ov.totalConsolidated.targetMeters).toBe(15000);
+    expect(ov.totalConsolidated.totalHandoveredMeters).toBe(3500);
+    expect(ov.totalConsolidated.balanceToHandoverMeters).toBe(11500);
   });
 });
 

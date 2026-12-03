@@ -55,6 +55,23 @@ export async function GET(request: Request) {
       where: filterType ? { clothType: filterType } : undefined,
     });
 
+    // Fetch government yarn allotments early so Govt Target Quota (pieces from warp) stays synchronized
+    const allotments = await prisma.govtYarnAllotment.findMany();
+    let totalDhothiGovtWarpKg = 0;
+    let totalDhothiGovtWeftKg = 0;
+    let totalSareeGovtWarpKg = 0;
+    let totalSareeGovtWeftKg = 0;
+    for (const a of allotments) {
+      totalDhothiGovtWarpKg += a.dhothiWarpKg || 0;
+      totalDhothiGovtWeftKg += a.dhothiWeftKg || 0;
+      totalSareeGovtWarpKg += a.sareeWarpKg || 0;
+      totalSareeGovtWeftKg += a.sareeWeftKg || 0;
+    }
+    const veattiYarnTarget =
+      totalDhothiGovtWarpKg > 0 ? Math.floor(totalDhothiGovtWarpKg / 0.122) : 0;
+    const sareeYarnTarget =
+      totalSareeGovtWarpKg > 0 ? Math.floor(totalSareeGovtWarpKg / 0.188) : 0;
+
     // Calculate aggregated metrics for Veatti
     const veattiUnits = effectiveUnits.filter((u) => u.clothType === "VEATTI");
     const veattiPaavus = allPaavus.filter((p) => p.clothType === "VEATTI");
@@ -72,11 +89,26 @@ export async function GET(request: Request) {
       (acc, u) => acc + (u.paavuMeters || 0),
       0
     );
+    const veattiTotalPaavuCount = veattiUnits.reduce((acc, u) => {
+      const regBeams = (u.registerEntries || []).reduce((s: number, r: any) => s + (Number(r.beamCount) || 0), 0);
+      return acc + (regBeams > 0 ? regBeams : (u.paavuCount || 0));
+    }, 0);
+    const veattiRemainingPaavu = veattiUnits.reduce(
+      (acc, u) => acc + (u.remainingPaavuMeters || 0),
+      0
+    );
     const veattiRawTarget = veattiUnits.reduce(
       (acc, u) => acc + (u.targetMeters || 0),
       0
     );
-    const veattiTotalTarget = veattiRawTarget > veattiTotalProduced ? veattiRawTarget : (veattiTotalPaavuMeters > 0 ? veattiTotalPaavuMeters : veattiTotalProduced);
+    const veattiTotalTarget =
+      veattiYarnTarget > 0
+        ? Math.max(veattiYarnTarget, veattiRawTarget)
+        : veattiRawTarget > veattiTotalProduced
+        ? veattiRawTarget
+        : veattiTotalPaavuMeters > 0
+        ? veattiTotalPaavuMeters
+        : veattiTotalProduced;
     const veattiGodownAvailable = Math.max(0, veattiTotalProduced - veattiTotalHandovered);
     const veattiBalanceToHandover = Math.max(0, veattiTotalTarget - veattiTotalHandovered);
 
@@ -120,11 +152,26 @@ export async function GET(request: Request) {
       (acc, u) => acc + (u.paavuMeters || 0),
       0
     );
+    const sareeTotalPaavuCount = sareeUnits.reduce((acc, u) => {
+      const regBeams = (u.registerEntries || []).reduce((s: number, r: any) => s + (Number(r.beamCount) || 0), 0);
+      return acc + (regBeams > 0 ? regBeams : (u.paavuCount || 0));
+    }, 0);
+    const sareeRemainingPaavu = sareeUnits.reduce(
+      (acc, u) => acc + (u.remainingPaavuMeters || 0),
+      0
+    );
     const sareeRawTarget = sareeUnits.reduce(
       (acc, u) => acc + (u.targetMeters || 0),
       0
     );
-    const sareeTotalTarget = sareeRawTarget > sareeTotalProduced ? sareeRawTarget : (sareeTotalPaavuMeters > 0 ? sareeTotalPaavuMeters : sareeTotalProduced);
+    const sareeTotalTarget =
+      sareeYarnTarget > 0
+        ? Math.max(sareeYarnTarget, sareeRawTarget)
+        : sareeRawTarget > sareeTotalProduced
+        ? sareeRawTarget
+        : sareeTotalPaavuMeters > 0
+        ? sareeTotalPaavuMeters
+        : sareeTotalProduced;
     const sareeGodownAvailable = Math.max(0, sareeTotalProduced - sareeTotalHandovered);
     const sareeBalanceToHandover = Math.max(0, sareeTotalTarget - sareeTotalHandovered);
 
@@ -151,15 +198,7 @@ export async function GET(request: Request) {
     );
     const sareeNetBalance = sareeTotalVaravu - sareeTotalAdvance;
 
-    // Calculate Central Godown Weft Stock vs Issued Weft Bags to Powerlooms
-    const allotments = await prisma.govtYarnAllotment.findMany();
-    let totalDhothiGovtWeftKg = 0;
-    let totalSareeGovtWeftKg = 0;
-    for (const a of allotments) {
-      totalDhothiGovtWeftKg += a.dhothiWeftKg || 0;
-      totalSareeGovtWeftKg += a.sareeWeftKg || 0;
-    }
-
+    // Issued Weft Bags to Powerlooms vs Central Godown Weft Stock
     const veattiWeftIssued = veattiUnits.reduce((acc, u) => {
       const regWeft = (u.registerEntries || []).reduce((s: number, r: any) => s + (r.weftGivenKg || 0), 0);
       return acc + (u.initialWeftKg || 0) + regWeft;
@@ -174,81 +213,95 @@ export async function GET(request: Request) {
     const sareeWeftAtLooms = sareeUnits.reduce((acc, u) => acc + (u.weftStockKg || 0), 0);
     const sareeGodownWeftKg = Math.max(0, totalSareeGovtWeftKg - sareeWeftIssued);
 
-    return NextResponse.json({
-      overview: {
-        veatti: {
-          totalProducedMeters: round2(veattiTotalProduced),
-          godownAvailableMeters: round2(veattiGodownAvailable),
-          totalHandoveredMeters: round2(veattiTotalHandovered),
-          balanceToHandoverMeters: round2(veattiBalanceToHandover),
-          targetMeters: round2(veattiTotalTarget),
-          totalPaavuKg: round2(veattiTotalPaavuKg),
-          totalVaravuAmount: round2(veattiTotalVaravu),
-          totalAdvancePaid: round2(veattiTotalAdvance),
-          amountPayable: round2(veattiAmountPayable),
-          excessAdvance: round2(veattiExcessAdvance),
-          netBalance: round2(veattiNetBalance),
-          activeUnitsCount: veattiUnits.length,
-          unloadedPaavuCount: veattiPaavus.filter((p) => p.status === "UNLOADED").length,
-          runningPaavuCount: veattiPaavus.filter((p) => p.status === "RUNNING").length,
-          completedPaavuCount: veattiPaavus.filter((p) => p.status === "COMPLETED").length,
-        },
-        saree: {
-          totalProducedMeters: round2(sareeTotalProduced),
-          godownAvailableMeters: round2(sareeGodownAvailable),
-          totalHandoveredMeters: round2(sareeTotalHandovered),
-          balanceToHandoverMeters: round2(sareeBalanceToHandover),
-          targetMeters: round2(sareeTotalTarget),
-          totalPaavuKg: round2(sareeTotalPaavuKg),
-          totalVaravuAmount: round2(sareeTotalVaravu),
-          totalAdvancePaid: round2(sareeTotalAdvance),
-          amountPayable: round2(sareeAmountPayable),
-          excessAdvance: round2(sareeExcessAdvance),
-          netBalance: round2(sareeNetBalance),
-          activeUnitsCount: sareeUnits.length,
-          unloadedPaavuCount: sareePaavus.filter((p) => p.status === "UNLOADED").length,
-          runningPaavuCount: sareePaavus.filter((p) => p.status === "RUNNING").length,
-          completedPaavuCount: sareePaavus.filter((p) => p.status === "COMPLETED").length,
-        },
-        weftInventory: {
+    return NextResponse.json(
+      {
+        overview: {
           veatti: {
-            govtTotalWeftKg: round2(totalDhothiGovtWeftKg),
-            govtTotalWeftBags: +(totalDhothiGovtWeftKg / 60).toFixed(1),
-            totalIssuedKg: round2(veattiWeftIssued),
-            totalIssuedBags: +(veattiWeftIssued / 60).toFixed(1),
-            godownStockKg: round2(veattiGodownWeftKg),
-            godownStockBags: +(veattiGodownWeftKg / 60).toFixed(1),
-            totalLoomStockKg: round2(veattiWeftAtLooms),
-            totalLoomStockBags: +(veattiWeftAtLooms / 60).toFixed(1),
-            weftRatePerPiece: 0.119,
-            kgPerBag: 60,
+            totalProducedMeters: round2(veattiTotalProduced),
+            godownAvailableMeters: round2(veattiGodownAvailable),
+            totalHandoveredMeters: round2(veattiTotalHandovered),
+            balanceToHandoverMeters: round2(veattiBalanceToHandover),
+            targetMeters: round2(veattiTotalTarget),
+            totalPaavuGiven: round2(veattiTotalPaavuMeters),
+            totalPaavuCount: veattiTotalPaavuCount,
+            remainingPaavu: round2(veattiRemainingPaavu),
+            totalPaavuKg: round2(veattiTotalPaavuKg),
+            totalVaravuAmount: round2(veattiTotalVaravu),
+            totalAdvancePaid: round2(veattiTotalAdvance),
+            amountPayable: round2(veattiAmountPayable),
+            excessAdvance: round2(veattiExcessAdvance),
+            netBalance: round2(veattiNetBalance),
+            activeUnitsCount: veattiUnits.length,
+            unloadedPaavuCount: veattiPaavus.filter((p) => p.status === "UNLOADED").length,
+            runningPaavuCount: veattiPaavus.filter((p) => p.status === "RUNNING").length,
+            completedPaavuCount: veattiPaavus.filter((p) => p.status === "COMPLETED").length,
           },
           saree: {
-            govtTotalWeftKg: round2(totalSareeGovtWeftKg),
-            govtTotalWeftBags: +(totalSareeGovtWeftKg / 50).toFixed(1),
-            totalIssuedKg: round2(sareeWeftIssued),
-            totalIssuedBags: +(sareeWeftIssued / 50).toFixed(1),
-            godownStockKg: round2(sareeGodownWeftKg),
-            godownStockBags: +(sareeGodownWeftKg / 50).toFixed(1),
-            totalLoomStockKg: round2(sareeWeftAtLooms),
-            totalLoomStockBags: +(sareeWeftAtLooms / 50).toFixed(1),
-            weftRatePerPiece: 0.182,
-            kgPerBag: 50,
+            totalProducedMeters: round2(sareeTotalProduced),
+            godownAvailableMeters: round2(sareeGodownAvailable),
+            totalHandoveredMeters: round2(sareeTotalHandovered),
+            balanceToHandoverMeters: round2(sareeBalanceToHandover),
+            targetMeters: round2(sareeTotalTarget),
+            totalPaavuGiven: round2(sareeTotalPaavuMeters),
+            totalPaavuCount: sareeTotalPaavuCount,
+            remainingPaavu: round2(sareeRemainingPaavu),
+            totalPaavuKg: round2(sareeTotalPaavuKg),
+            totalVaravuAmount: round2(sareeTotalVaravu),
+            totalAdvancePaid: round2(sareeTotalAdvance),
+            amountPayable: round2(sareeAmountPayable),
+            excessAdvance: round2(sareeExcessAdvance),
+            netBalance: round2(sareeNetBalance),
+            activeUnitsCount: sareeUnits.length,
+            unloadedPaavuCount: sareePaavus.filter((p) => p.status === "UNLOADED").length,
+            runningPaavuCount: sareePaavus.filter((p) => p.status === "RUNNING").length,
+            completedPaavuCount: sareePaavus.filter((p) => p.status === "COMPLETED").length,
+          },
+          weftInventory: {
+            veatti: {
+              govtTotalWeftKg: round2(totalDhothiGovtWeftKg),
+              govtTotalWeftBags: +(totalDhothiGovtWeftKg / 60).toFixed(1),
+              totalIssuedKg: round2(veattiWeftIssued),
+              totalIssuedBags: +(veattiWeftIssued / 60).toFixed(1),
+              godownStockKg: round2(veattiGodownWeftKg),
+              godownStockBags: +(veattiGodownWeftKg / 60).toFixed(1),
+              totalLoomStockKg: round2(veattiWeftAtLooms),
+              totalLoomStockBags: +(veattiWeftAtLooms / 60).toFixed(1),
+              weftRatePerPiece: 0.119,
+              kgPerBag: 60,
+            },
+            saree: {
+              govtTotalWeftKg: round2(totalSareeGovtWeftKg),
+              govtTotalWeftBags: +(totalSareeGovtWeftKg / 50).toFixed(1),
+              totalIssuedKg: round2(sareeWeftIssued),
+              totalIssuedBags: +(sareeWeftIssued / 50).toFixed(1),
+              godownStockKg: round2(sareeGodownWeftKg),
+              godownStockBags: +(sareeGodownWeftKg / 50).toFixed(1),
+              totalLoomStockKg: round2(sareeWeftAtLooms),
+              totalLoomStockBags: +(sareeWeftAtLooms / 50).toFixed(1),
+              weftRatePerPiece: 0.182,
+              kgPerBag: 50,
+            },
+          },
+          totalConsolidated: {
+            totalProducedMeters: round2(veattiTotalProduced + sareeTotalProduced),
+            godownAvailableMeters: round2(veattiGodownAvailable + sareeGodownAvailable),
+            totalHandoveredMeters: round2(veattiTotalHandovered + sareeTotalHandovered),
+            targetMeters: round2(veattiTotalTarget + sareeTotalTarget),
+            balanceToHandoverMeters: round2(veattiBalanceToHandover + sareeBalanceToHandover),
           },
         },
-        totalConsolidated: {
-          totalProducedMeters: round2(veattiTotalProduced + sareeTotalProduced),
-          godownAvailableMeters: round2(veattiGodownAvailable + sareeGodownAvailable),
-          totalHandoveredMeters: round2(veattiTotalHandovered + sareeTotalHandovered),
-          targetMeters: round2(veattiTotalTarget + sareeTotalTarget),
-          balanceToHandoverMeters: round2(veattiBalanceToHandover + sareeBalanceToHandover),
-        },
+        recentUnits: units.slice(0, 8),
+        unloadedPaavus: allPaavus.filter((p) => p.status === "UNLOADED"),
+        runningPaavus: allPaavus.filter((p) => p.status === "RUNNING"),
+        completedPaavus: allPaavus.filter((p) => p.status === "COMPLETED").slice(0, 10),
       },
-      recentUnits: units.slice(0, 8),
-      unloadedPaavus: allPaavus.filter((p) => p.status === "UNLOADED"),
-      runningPaavus: allPaavus.filter((p) => p.status === "RUNNING"),
-      completedPaavus: allPaavus.filter((p) => p.status === "COMPLETED").slice(0, 10),
-    });
+      {
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+          Pragma: "no-cache",
+        },
+      }
+    );
   } catch (error: any) {
     console.error("Production overview API error:", error);
     return NextResponse.json(

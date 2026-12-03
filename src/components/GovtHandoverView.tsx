@@ -157,13 +157,13 @@ export const GovtHandoverView: React.FC<GovtHandoverViewProps> = ({ onNavigate }
   const dhothiBalancePieces = Math.max(0, govtDhothiProvidedPieces - dhothiHandoveredPieces);
   const dhothiPercent =
     govtDhothiProvidedPieces > 0
-      ? Math.min(100, Math.floor((dhothiHandoveredPieces / govtDhothiProvidedPieces) * 100))
+      ? Number(Math.min(100, (dhothiHandoveredPieces / govtDhothiProvidedPieces) * 100).toFixed(1))
       : 0;
 
   const sareeBalancePieces = Math.max(0, govtSareeProvidedPieces - sareeHandoveredPieces);
   const sareePercent =
     govtSareeProvidedPieces > 0
-      ? Math.min(100, Math.floor((sareeHandoveredPieces / govtSareeProvidedPieces) * 100))
+      ? Number(Math.min(100, (sareeHandoveredPieces / govtSareeProvidedPieces) * 100).toFixed(1))
       : 0;
 
   // Consolidated

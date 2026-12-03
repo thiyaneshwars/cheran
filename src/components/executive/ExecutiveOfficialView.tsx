@@ -54,6 +54,7 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
   const [activeTab, setActiveTab] = useState<"ALL" | "DHOTHI" | "SAREE">("ALL");
   const [searchTerm, setSearchTerm] = useState("");
   const [currentTime, setCurrentTime] = useState<string>("");
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [showLoomModal, setShowLoomModal] = useState(false);
 
@@ -64,15 +65,16 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
 
   const SLIDE_CYCLE_MS = 6500;
 
-  const loadExecutiveData = async (isManualSync = false) => {
+  const loadExecutiveData = async (mode: "initial" | "manual" | "silent" = "initial") => {
     try {
-      if (isManualSync) setRefreshing(true);
-      else setLoading(true);
-      setError(null);
+      if (mode === "manual") setRefreshing(true);
+      else if (mode === "initial") setLoading(true);
+      if (mode !== "silent") setError(null);
 
+      const cacheBust = Date.now();
       const [ovRes, handRes] = await Promise.all([
-        fetch("/api/production/overview"),
-        fetch("/api/production/handover"),
+        fetch(`/api/production/overview?t=${cacheBust}`, { cache: "no-store" }),
+        fetch(`/api/production/handover?t=${cacheBust}`, { cache: "no-store" }),
       ]);
 
       if (!ovRes.ok || !handRes.ok) {
@@ -84,16 +86,25 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
 
       setOverviewData(ovJson.overview || ovJson);
       setHandovers(Array.isArray(handJson) ? handJson : []);
+      setLastSyncedAt(
+        new Date().toLocaleTimeString("en-IN", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        })
+      );
     } catch (err: any) {
-      setError(err.message || "Failed to synchronize live Society stocks.");
+      if (mode !== "silent") {
+        setError(err.message || "Failed to synchronize live Society stocks.");
+      }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (mode === "initial") setLoading(false);
+      if (mode === "manual") setRefreshing(false);
     }
   };
 
   useEffect(() => {
-    loadExecutiveData(false);
+    loadExecutiveData("initial");
     const updateClock = () => {
       setCurrentTime(
         new Date().toLocaleTimeString("en-IN", {
@@ -105,7 +116,24 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
     };
     updateClock();
     const timer = setInterval(updateClock, 1000);
-    return () => clearInterval(timer);
+    const syncTimer = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        loadExecutiveData("silent");
+      }
+    }, 30000);
+    const handleVisibilityOrFocus = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        loadExecutiveData("silent");
+      }
+    };
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    return () => {
+      clearInterval(timer);
+      clearInterval(syncTimer);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+    };
   }, []);
 
   // Derived Official Piece Totals (Strict pieces, zero meters)
@@ -115,6 +143,9 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
     totalHandoveredMeters: 0,
     balanceToHandoverMeters: 0,
     targetMeters: 0,
+    totalPaavuGiven: 0,
+    totalPaavuCount: 0,
+    remainingPaavu: 0,
     activeUnitsCount: 0,
     unloadedPaavuCount: 0,
     runningPaavuCount: 0,
@@ -127,6 +158,9 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
     totalHandoveredMeters: 0,
     balanceToHandoverMeters: 0,
     targetMeters: 0,
+    totalPaavuGiven: 0,
+    totalPaavuCount: 0,
+    remainingPaavu: 0,
     activeUnitsCount: 0,
     unloadedPaavuCount: 0,
     runningPaavuCount: 0,
@@ -160,9 +194,16 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
       ? "Sarees"
       : "Pieces";
 
+  // Accurate Handover % of Govt Quota Target (matching GovtHandoverView & DispatchTickRail)
   const calcPct = (handedOver: number, target: number) => {
-    if (!target || target <= 0) return 0;
-    return Math.min(100, Math.max(0, (handedOver / target) * 100));
+    const safeTarget = Math.max(target || 0, handedOver || 0);
+    if (!safeTarget || safeTarget <= 0) return 0;
+    return Math.min(100, Math.max(0, (handedOver / safeTarget) * 100));
+  };
+
+  const calcProducedDispatchPct = (handedOver: number, produced: number) => {
+    if (!produced || produced <= 0) return handedOver > 0 ? 100 : 0;
+    return Math.min(100, Math.max(0, (handedOver / produced) * 100));
   };
 
   const overallPct = calcPct(
@@ -180,6 +221,14 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
   const sareePct = calcPct(
     saree.totalHandoveredMeters || 0,
     saree.targetMeters || 0
+  );
+  const dhothiProducedPct = calcProducedDispatchPct(
+    veatti.totalHandoveredMeters || 0,
+    veatti.totalProducedMeters || 0
+  );
+  const sareeProducedPct = calcProducedDispatchPct(
+    saree.totalHandoveredMeters || 0,
+    saree.totalProducedMeters || 0
   );
 
   const weftInfo = overviewData?.weftInventory || {
@@ -390,6 +439,7 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
       image: "/images/dhothi_weave.jpg",
       imageAlt: "Folded Pure White Cotton Dhothis with Antique Gold Borders",
       pct: dhothiPct,
+      producedDispatchPct: dhothiProducedPct,
       unitWord: "Dhothis",
       sentPcs: veatti.totalHandoveredMeters || 0,
       remainingPcs: veatti.balanceToHandoverMeters || 0,
@@ -397,6 +447,8 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
       godownPcs: veatti.godownAvailableMeters || 0,
       targetPcs: veatti.targetMeters || 0,
       unitsCount: veatti.activeUnitsCount || 0,
+      totalPaavuCount: veatti.totalPaavuCount || 0,
+      totalPaavuGiven: veatti.totalPaavuGiven || 0,
       runningPaavus: veatti.runningPaavuCount || 0,
       unloadedPaavus: veatti.unloadedPaavuCount || 0,
       weftBags: weftInfo.veatti?.godownStockBags || 0,
@@ -410,6 +462,7 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
       image: "/images/saree_weave.jpg",
       imageAlt: "Folded Temple-Indigo and Maroon Handloom Sarees with Gold Zari Borders",
       pct: sareePct,
+      producedDispatchPct: sareeProducedPct,
       unitWord: "Sarees",
       sentPcs: saree.totalHandoveredMeters || 0,
       remainingPcs: saree.balanceToHandoverMeters || 0,
@@ -417,6 +470,8 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
       godownPcs: saree.godownAvailableMeters || 0,
       targetPcs: saree.targetMeters || 0,
       unitsCount: saree.activeUnitsCount || 0,
+      totalPaavuCount: saree.totalPaavuCount || 0,
+      totalPaavuGiven: saree.totalPaavuGiven || 0,
       runningPaavus: saree.runningPaavuCount || 0,
       unloadedPaavus: saree.unloadedPaavuCount || 0,
       weftBags: weftInfo.saree?.godownStockBags || 0,
@@ -468,6 +523,11 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
               <p className="text-[11px] sm:text-xs text-[#94A8C7] truncate mt-0.5">
                 Reg. No. SL-204 · Co-optex Piece Inspection &amp; Godown Audit ·{" "}
                 <span className="font-financial text-[#F3CA7A]">{currentTime}</span>
+                {lastSyncedAt && (
+                  <span className="hidden sm:inline text-[#7B90B3]">
+                    {" "}· Synced {lastSyncedAt}
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -475,7 +535,7 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
           <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
             <button
               type="button"
-              onClick={() => loadExecutiveData(true)}
+              onClick={() => loadExecutiveData("manual")}
               disabled={refreshing}
               className="px-3 py-2 rounded-xl bg-[#111D38] hover:bg-[#19294D] border border-[#25375D] text-xs font-semibold text-white transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
@@ -544,7 +604,7 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => loadExecutiveData(true)}
+                onClick={() => loadExecutiveData("manual")}
                 className="underline font-bold cursor-pointer"
               >
                 Retry
@@ -730,10 +790,13 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
                               >
                                 <div>
                                   <div className="text-[11px] font-semibold uppercase tracking-wider text-[#94A8C7]">
-                                    Quota Completion
+                                    Handovered % of Quota
                                   </div>
                                   <div className="font-financial text-3xl sm:text-4xl font-bold text-white mt-0.5 tabular-nums">
                                     {slide.pct.toFixed(1)}%
+                                  </div>
+                                  <div className="text-[11px] font-financial text-[#6EE7B7] mt-1">
+                                    Of Produced Stock: {slide.producedDispatchPct.toFixed(1)}%
                                   </div>
                                 </div>
                                 <div className="text-right font-financial text-xs">
@@ -741,6 +804,9 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
                                   <div className="text-sm font-bold text-[#F3CA7A] mt-0.5">
                                     {slide.targetPcs.toLocaleString("en-IN")}{" "}
                                     {slide.unitWord}
+                                  </div>
+                                  <div className="text-[11px] text-[#94A8C7] mt-1">
+                                    Sent: {slide.sentPcs.toLocaleString("en-IN")} pcs
                                   </div>
                                 </div>
                               </div>
@@ -764,8 +830,9 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
                               </div>
                               <div className="flex items-center justify-between text-[11px] font-financial text-[#94A8C7]">
                                 <span>
-                                  Running Paavu: {slide.runningPaavus} · Unloaded:{" "}
-                                  {slide.unloadedPaavus}
+                                  {slide.runningPaavus + slide.unloadedPaavus > 0
+                                    ? `Running Paavu: ${slide.runningPaavus} · Unloaded: ${slide.unloadedPaavus}`
+                                    : `No. of Paavu: ${slide.totalPaavuCount} · Given: ${slide.totalPaavuGiven.toLocaleString("en-IN")} pcs`}
                                 </span>
                                 <span>Weft Godown: {slide.weftBags} Bags</span>
                               </div>
@@ -953,7 +1020,7 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
               </div>
 
               <span className="font-financial text-sm font-bold text-[#14233C] bg-[#FEF5E4] border border-[#E7C37B] px-3 py-1.5 rounded-lg">
-                {activePct.toFixed(1)}% Fulfilled
+                {activePct.toFixed(1)}% Handovered
               </span>
             </div>
           </div>
@@ -1051,8 +1118,9 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
                   </h3>
                   <p className="text-xs text-[#5B6B84] mt-0.5">
                     {veatti.activeUnitsCount || 0} Loom Units ·{" "}
-                    {veatti.runningPaavuCount || 0} Running Paavus ·{" "}
-                    {veatti.unloadedPaavuCount || 0} Unloaded
+                    {(veatti.runningPaavuCount || 0) + (veatti.unloadedPaavuCount || 0) > 0
+                      ? `${veatti.runningPaavuCount || 0} Running Paavus · ${veatti.unloadedPaavuCount || 0} Unloaded`
+                      : `${veatti.totalPaavuCount || 0} Paavus (${(veatti.totalPaavuGiven || 0).toLocaleString("en-IN")} pcs)`}
                   </p>
                 </div>
                 <span className="font-financial text-lg font-bold text-[#166534] bg-[#ECFDF5] border border-[#BBF7D0] px-3 py-1 rounded-lg">
@@ -1100,8 +1168,9 @@ export const ExecutiveOfficialView: React.FC<ExecutiveOfficialViewProps> = ({
                   </h3>
                   <p className="text-xs text-[#5B6B84] mt-0.5">
                     {saree.activeUnitsCount || 0} Loom Units ·{" "}
-                    {saree.runningPaavuCount || 0} Running Paavus ·{" "}
-                    {saree.unloadedPaavuCount || 0} Unloaded
+                    {(saree.runningPaavuCount || 0) + (saree.unloadedPaavuCount || 0) > 0
+                      ? `${saree.runningPaavuCount || 0} Running Paavus · ${saree.unloadedPaavuCount || 0} Unloaded`
+                      : `${saree.totalPaavuCount || 0} Paavus (${(saree.totalPaavuGiven || 0).toLocaleString("en-IN")} pcs)`}
                   </p>
                 </div>
                 <span className="font-financial text-lg font-bold text-[#14233C] bg-[#FAF7F0] border border-[#D4CAB0] px-3 py-1 rounded-lg">

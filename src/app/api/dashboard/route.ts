@@ -121,28 +121,36 @@ export async function GET(request: Request) {
 
     const productionOverview = await getGlobalProductionOverview(prisma);
 
-    return NextResponse.json({
-      metrics,
-      profitAnalysis,
-      bankDetails,
-      productionOverview,
-      sectionSummaries: {
-        sizing: sizingSummary,
-        powerloom: plSummary,
-        dailyWage: wageSummary,
-        transport: transportSummary,
+    return NextResponse.json(
+      {
+        metrics,
+        profitAnalysis,
+        bankDetails,
+        productionOverview,
+        sectionSummaries: {
+          sizing: sizingSummary,
+          powerloom: plSummary,
+          dailyWage: wageSummary,
+          transport: transportSummary,
+        },
+        charts: {
+          monthlyChart,
+          sectionRevenueComparison,
+          sectionExpenseComparison,
+        },
+        recentTransactions,
+        pendingItems: {
+          sizing: pendingSizing,
+          transport: pendingTransport,
+        },
       },
-      charts: {
-        monthlyChart,
-        sectionRevenueComparison,
-        sectionExpenseComparison,
-      },
-      recentTransactions,
-      pendingItems: {
-        sizing: pendingSizing,
-        transport: pendingTransport,
-      },
-    });
+      {
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+          Pragma: "no-cache",
+        },
+      }
+    );
   } catch (error: any) {
     return NextResponse.json({ error: error.message || "Failed to load dashboard metrics" }, { status: 500 });
   }

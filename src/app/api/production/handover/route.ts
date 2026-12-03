@@ -42,7 +42,13 @@ export async function GET(request: Request) {
       handovers.map((h) => ({
         ...h,
         meters: round2(h.meters),
-      }))
+      })),
+      {
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+          Pragma: "no-cache",
+        },
+      }
     );
   } catch (error: any) {
     return NextResponse.json(
